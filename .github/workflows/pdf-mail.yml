@@ -96,11 +96,7 @@ jobs:
           fi
 
           if [ -d files ]; then
-            for chat_dir in files/*/; do
-             [ -d "$chat_dir" ] || continue
-             chat_name="$(basename "$chat_dir")"
-              rclone copy "$chat_dir" "OneDrive:TelegramPDFs/$chat_name" --flat --verbose
-            done
+            rclone copy files OneDrive:TelegramPDFs --verbose
           else
             echo "files directory not found, skip OneDrive upload."
           fi
