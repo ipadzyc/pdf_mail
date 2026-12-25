@@ -62,9 +62,11 @@ def safe_key_part(value: Any) -> str:
 def repo_relative_pdf_path(item: dict[str, Any]) -> Path:
     base_dir = env("PDF_REPO_DIR", "files").strip("/\\") or "files"
     file_name = safe_filename(item.get("file_name") or Path(item["path"]).name)
-    return Path(base_dir) / safe_key_part(item.get("chat_id", "chat")) / safe_key_part(
-        item.get("source_message_id", "source")
-    ) / f"{safe_key_part(item.get('pdf_message_id', 'pdf'))}-{file_name}"
+    return (
+        Path(base_dir)
+        / safe_key_part(item.get("chat_id", "chat"))
+        / f"{safe_key_part(item.get('pdf_message_id', 'pdf'))}-{file_name}"
+    )
 
 
 def public_base_url() -> str:
