@@ -81,6 +81,25 @@ jobs:
           MAIL_BCC: ${{ secrets.MAIL_BCC }}
           MAIL_SUBJECT_PREFIX: ${{ vars.MAIL_SUBJECT_PREFIX || 'PDF 更新' }}
         run: python scripts/upload_and_notify.py
+      - name: Upload PDFs to OneDrive
+        continue-on-error: true
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
+          chmod 600 ~/.config/rclone/rclone.conf
+
+          if ! command -v rclone >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq rclone
+          fi
+
+          if [ -d files ]; then
+            rclone copy files OneDrive:TelegramPDFs --verbose
+          else
+            echo "files directory not found, skip OneDrive upload."
+          fi
 
       - name: Finalize scan state
         if: always() && steps.scan.outcome == 'success'
