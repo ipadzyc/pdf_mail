@@ -1,5 +1,40 @@
 # Telegram PDF Mail
 
+## 个人定制说明（Fork 自 moto1226/pdf_mail）
+
+本仓库基于 [moto1226/pdf_mail](https://github.com/moto1226/pdf_mail) 修改，仅用于个人自动收集 Telegram 频道中的PDF。
+
+### 相对上游的主要修改
+
+1. PDF 保存路径去掉 `source_message_id` 数字子目录，直接保存为：
+   `files/<chat_id>/<pdf_message_id>-文件名.pdf`
+2. 新增 OneDrive 自动同步步骤，使用 `rclone` 将 `files/` 同步到 `OneDrive:TelegramPDFs`。
+3. OneDrive 同步前会筛选最新 PDF，使 OneDrive 中 PDF 总大小不超过 `MAX_ONEDRIVE_GB`（默认 4.5GB），同时尽量保证每个频道至少保留最新 1 个文件。
+4. `Persist scan state` 前增加 `mkdir -p state`，避免删除状态目录后复制失败。
+5. 邮件 SMTP 使用 iCloud 配置示例：
+   `SMTP_SERVER=smtp.mail.me.com`、`SMTP_PORT=587`、`SMTP_SECURE=false`、`SMTP_STARTTLS=true`。
+
+### 使用到的 Secrets / Variables
+
+- `TELEGRAM_API_ID`
+- `TELEGRAM_API_HASH`
+- `TELEGRAM_SESSION_STRING`（Pyrogram 格式）
+- `TELEGRAM_SOURCES`
+- `SMTP_*`、`MAIL_*`
+- `RCLONE_CONF`
+- 可选：`SCAN_LIMIT`、`MAX_ONEDRIVE_GB`
+
+请勿在本仓库提交任何密钥、Session String、邮箱授权码或 `rclone.conf` 明文。
+
+### 免责声明
+
+本项目仅用于个人订阅内容备份，请遵守 Telegram 频道规则及版权要求，不要公开分发受版权保护的 PDF。
+
+
+
+
+
+
 GitHub Actions workflow that scans a Telegram chat/channel on a schedule, matches message text, captions, hashtags, filenames, and discussion comments with a regular expression, downloads matching PDF documents, saves them into this GitHub repository, and sends one email with raw GitHub download links.
 
 The workflow does not commit Telegram sessions, SMTP credentials, or generated runtime files. It commits matched PDFs under `files/` and updates `state/pdf-mail-state.json` after a successful notification.
