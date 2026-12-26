@@ -81,10 +81,11 @@ jobs:
           MAIL_BCC: ${{ secrets.MAIL_BCC }}
           MAIL_SUBJECT_PREFIX: ${{ vars.MAIL_SUBJECT_PREFIX || 'PDF 更新' }}
         run: python scripts/upload_and_notify.py
-      - name: Upload PDFs to OneDrive
+      - name: Upload PDFs to OneDrive (max 4.5GB)
         continue-on-error: true
         env:
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          MAX_ONEDRIVE_GB: ${{ vars.MAX_ONEDRIVE_GB || '4.5' }}
         run: |
           mkdir -p ~/.config/rclone
           printf '%s\n' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
@@ -95,11 +96,86 @@ jobs:
             sudo apt-get install -y -qq rclone
           fi
 
-          if [ -d files ]; then
-            rclone copy files OneDrive:TelegramPDFs --verbose
-          else
-            echo "files directory not found, skip OneDrive upload."
+          rm -rf /tmp/onedrive-sync
+          mkdir -p /tmp/onedrive-sync
+
+          python - <<'PY'
+          import os
+          import re
+          import shutil
+          from collections import defaultdict
+          from pathlib import Path
+
+          root = Path("files")
+          out = Path("/tmp/onedrive-sync")
+          max_gb = float(os.environ.get("MAX_ONEDRIVE_GB", "4.5"))
+          max_bytes = int(max_gb * 1000**3)
+
+          by_chat = defaultdict(list)
+          if root.exists():
+              for p in root.rglob("*.pdf"):
+                  try:
+                      st = p.stat()
+                  except OSError:
+                      continue
+
+                  rel = p.relative_to(root)
+                  chat = rel.parts[0] if len(rel.parts) > 1 else "root"
+                  m = re.match(r"(\d+)-", p.name)
+                  key = int(m.group(1)) if m else 0
+
+                  by_chat[chat].append({
+                      "path": p,
+                      "rel": rel,
+                      "key": key,
+                      "mtime": st.st_mtime,
+                      "size": st.st_size,
+                  })
+
+          for chat in by_chat:
+              by_chat[chat].sort(key=lambda x: (x["key"], x["mtime"]), reverse=True)
+
+          selected = []
+          used = 0
+
+          # 每个频道先保底保留最新 1 个
+          for chat, items in by_chat.items():
+              if items and used + items[0]["size"] <= max_bytes:
+                  selected.append(items[0])
+                  used += items[0]["size"]
+
+          selected_ids = {str(x["path"]) for x in selected}
+
+          rest = []
+          for chat, items in by_chat.items():
+              for item in items:
+                  if str(item["path"]) not in selected_ids:
+                      rest.append(item)
+
+          # 剩余空间按全局新旧补足
+          rest.sort(key=lambda x: (x["key"], x["mtime"]), reverse=True)
+          for item in rest:
+              if used + item["size"] <= max_bytes:
+                  selected.append(item)
+                  used += item["size"]
+                  selected_ids.add(str(item["path"]))
+
+          for item in selected:
+              dest = out / item["rel"]
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(item["path"], dest)
+              print(f"KEEP {item['size']/1024/1024:.1f} MiB {item['rel']}")
+
+          Path("/tmp/onedrive-keep-count").write_text(str(len(selected)), encoding="utf-8")
+          print(f"selected {len(selected)} files, total {used/1024/1024:.1f} MiB")
+          PY
+
+          if [ "$(cat /tmp/onedrive-keep-count)" = "0" ]; then
+            echo "no PDF selected, skip OneDrive sync."
+            exit 0
           fi
+
+          rclone sync /tmp/onedrive-sync OneDrive:TelegramPDFs --verbose
 
       - name: Finalize scan state
         if: always() && steps.scan.outcome == 'success'
